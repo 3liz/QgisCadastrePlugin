@@ -4,22 +4,40 @@ import re
 
 from pathlib import Path
 
-from qgis.core import QgsAbstractDatabaseProviderConnection, QgsLayoutExporter, QgsProject, QgsVectorLayer
+from qgis.core import (
+    QgsAbstractDatabaseProviderConnection,
+    QgsLayoutExporter,
+    QgsLayoutFrame,
+    QgsLayoutItemManualTable,
+    QgsLayoutMultiFrame,
+    QgsLayoutSize,
+    QgsLayoutTable,
+    QgsProject,
+    QgsTableCell,
+    QgsUnitTypes,
+    QgsVectorLayer,
+)
 
 import cadastre.cadastre_common_base as common_utils
 
 from cadastre.cadastre_common_base import SensitiveData
 from cadastre.carte_identite import (
+    CELL_MARGIN,
+    CONTENT_SIZE,
     LOCAUX,
     CarteIdentite,
+    PageWriter,
     PROPRIETAIRES,
+    column_width,
     build_layouts,
     export_carte_identite,
     export_layouts,
     load_carte_identite,
     section_values,
+    text_context,
 )
 from cadastre.fiche import DisplayOptions
+from cadastre.releve_layout import GRID_STROKE, text_format
 
 from .test_majic_data import COPROPRIETE, database, parcelles  # noqa: F401
 
@@ -143,3 +161,43 @@ def test_pages(output_dir: Path):
     settings = QgsLayoutExporter.ImageExportSettings()
     settings.dpi = 100
     assert QgsLayoutExporter(layout).exportToImage(str(image), settings) == QgsLayoutExporter.ExportResult.Success
+
+
+
+def test_row_heights():
+    """ The height of the rows is the height computed by QGIS: a cell with many owners is not cut """
+    writer = PageWriter(QgsProject.instance(), "Title", "Subtitle")
+    context = text_context(writer.layout)
+    widths = [105.0, 87.0, 28.0]
+
+    def fits(values: list[str], height: float) -> bool:
+        """ True if QGIS draws the row in a frame of this height, with its grid """
+        table = QgsLayoutItemManualTable.create(writer.layout)
+        writer.layout.addMultiFrame(table)
+        table.setResizeMode(QgsLayoutMultiFrame.ResizeMode.UseExistingFrames)
+        table.setWrapBehavior(QgsLayoutTable.WrapBehavior.WrapText)
+        table.setCellMargin(CELL_MARGIN)
+        table.setContentTextFormat(text_format(CONTENT_SIZE))
+        table.setShowGrid(True)
+        table.setGridStrokeWidth(GRID_STROKE)
+        table.setTableContents([[QgsTableCell(value) for value in values]])
+        table.setColumnWidths([column_width(w) for w in widths])
+        frame = QgsLayoutFrame(writer.layout, table)
+        table.addFrame(frame)
+        frame.attemptResize(QgsLayoutSize(sum(widths), height, QgsUnitTypes.LayoutUnit.LayoutMillimeters))
+        table.refresh()
+        return table.rowRange(context, 0) == (0, 1)
+
+    owners = "\n".join(f"MME BEDOS/LILA NOEMIE {i}\n2 RUE DES RAPALHOUS 31450 DONNEVILLE" for i in range(4))
+    rows = [
+        # 9 lines: 4 owners with their address, then the invariant
+        [owners + "\n2620088732 T", "Indivision simple\nAppartement\nUsufruitier", "Lot 3 : 29/10000"],
+        ["M DUPONT/JEAN\n7 B RUE HENRI ROUZAUD 11100 NARBONNE\n2620088729 U", "-\nAppartement\nPropriétaire", ""],
+        # A long text wrapped in its column
+        ["MME DUPONT/MARIE " * 20, "Appartement", "Lot 1 : 35/10000"],
+    ]
+    for values in rows:
+        height = writer.row_height(values, widths) + 2 * CELL_MARGIN + 2 * GRID_STROKE
+        # The row is drawn in its computed height, but not in a smaller one
+        assert fits(values, height + 0.001)
+        assert not fits(values, height - 0.01)

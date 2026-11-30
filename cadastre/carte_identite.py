@@ -6,8 +6,9 @@ The data are those of the fiche parcellaire (cadastre/fiche_parcelle.py, cadastr
 masks of the sensitive data: birth data, revenues and exonerations.
 
 The PDF is a QGIS layout, like the relevés (cadastre/releve_layout.py): native labels and manual tables only.
-The tables are paginated by this module: the height of each row is computed from its wrapped texts, so that
-the sections follow each other on the pages and a table continues on the next page with its header.
+The tables are paginated by this module: the height of each row is computed from its wrapped texts, like QGIS
+computes it when it draws the table, so that the sections follow each other on the pages and a table continues
+on the next page with its header.
 """
 
 __copyright__ = "Copyright 2026, 3Liz"
@@ -23,6 +24,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from qgis.core import (
+    Qgis,
     QgsAbstractDatabaseProviderConnection,
     QgsLayoutFrame,
     QgsLayoutItemLabel,
@@ -34,11 +36,14 @@ from qgis.core import (
     QgsLayoutUtils,
     QgsPrintLayout,
     QgsProject,
+    QgsRenderContext,
     QgsTableCell,
+    QgsTextFormat,
+    QgsTextRenderer,
     QgsUnitTypes,
 )
 from qgis.PyQt.QtCore import Qt
-from qgis.PyQt.QtGui import QColor, QFont
+from qgis.PyQt.QtGui import QColor
 
 from cadastre.cadastre_common_base import SensitiveData
 from cadastre.fiche import (
@@ -90,9 +95,6 @@ HEADER_COLOR = QColor("white")
 
 # Margin of the texts in the cells of the tables, in mm
 CELL_MARGIN = 0.8
-
-# Space between the lines of a wrapped text in a cell, as a factor of the height of the font
-LINE_SPACING = 0.85
 
 # Width of the first column of a table "list" (the labels), in mm
 LIST_LABEL_WIDTH = 60
@@ -373,11 +375,6 @@ def load_carte_identite(
 # Layout
 
 
-def content_font() -> QFont:
-    """Font of the content of the tables"""
-    return text_format(CONTENT_SIZE).toQFont()
-
-
 def colored(label: QgsLayoutItemLabel) -> None:
     """Write a title in the color of the titles of the fiche parcellaire"""
     title_format = label.textFormat()
@@ -385,26 +382,51 @@ def colored(label: QgsLayoutItemLabel) -> None:
     label.setTextFormat(title_format)
 
 
-def wrapped_lines(text: str, width: float, font: QFont) -> int:
-    """Return the number of lines of a text wrapped in a cell of the given width.
+def text_context(layout: QgsPrintLayout) -> QgsRenderContext:
+    """Return the render context used by QGIS to measure the texts of the tables of a layout.
 
-    :param text: The text.
-    :param width: The width of the text in the cell, in mm.
-    :param font: The font of the text.
-    :return: The number of lines, at least 1.
+    :param layout: The layout of the tables.
+    :return: The context, with the same flags as QgsLayoutTable.
     """
-    lines = 0
-    for paragraph in (text or "").split("\n"):
-        lines += 1
-        current = ""
-        for word in paragraph.split():
-            candidate = f"{current} {word}".strip()
-            if current and QgsLayoutUtils.textWidthMM(font, candidate) > width:
-                lines += 1
-                current = word
-            else:
-                current = candidate
-    return max(lines, 1)
+    context = QgsLayoutUtils.createRenderContextForLayout(layout, None)
+    context.setFlag(Qgis.RenderContextFlag.ApplyScalingWorkaroundForTextRendering)
+    return context
+
+
+def text_height(context: QgsRenderContext, text_format: QgsTextFormat, text: str, width: float) -> float:
+    """Return the height of a text wrapped in a cell of a table, in mm.
+
+    It is the height computed by QGIS for the rows of a table (QgsLayoutTable::calculateMaxRowHeights), so that
+    the row is as high as the drawn text, whatever the font installed on the computer.
+
+    :param context: The render context, see text_context.
+    :param text_format: The format of the text.
+    :param text: The text, with its line breaks.
+    :param width: The width of the text in the cell, without the margins, in mm.
+    :return: The height of the text, in mm.
+    """
+    mm = context.convertToPainterUnits(1, Qgis.RenderUnit.Millimeters)
+    scale = QgsTextRenderer.FONT_WORKAROUND_SCALE
+    # QGIS does not count the descent of the last line
+    descent = QgsTextRenderer.fontMetrics(context, text_format, scale).descent() / scale / mm
+    height = QgsTextRenderer.textHeight(
+        context,
+        text_format,
+        (text or "").split("\n"),
+        Qgis.TextLayoutMode.Rectangle,
+        None,
+        Qgis.TextRendererFlag.WrapLines,
+        width * mm,
+    )
+    return height / mm - descent
+
+
+def column_width(width: float) -> float:
+    """Return the width of the text of a column, from its total width in mm.
+
+    QGIS adds the cell margins and the grid to the width of each column.
+    """
+    return max(width - 2 * CELL_MARGIN - GRID_STROKE, 1)
 
 
 class PageWriter:
@@ -424,12 +446,15 @@ class PageWriter:
         self.project = project
         self.title = title
         self.subtitle = subtitle
-        self.font = content_font()
-        self.line_height = QgsLayoutUtils.fontHeightMM(self.font) * LINE_SPACING
         # The pages, the last one is the current page
         self.layouts: list[QgsPrintLayout] = []
         self.y = 0.0
         self.new_page()
+        # Context and formats used to measure the texts of the cells, like QGIS does when it draws the tables
+        self.context = text_context(self.layout)
+        self.content_format = text_format(CONTENT_SIZE)
+        self.header_format = text_format(CONTENT_SIZE, bold=True)
+        self.line_height = text_height(self.context, self.content_format, "", CONTENT_WIDTH)
 
     @property
     def layout(self) -> QgsPrintLayout:
@@ -476,13 +501,19 @@ class PageWriter:
         )
         self.y += SECTION_TITLE_HEIGHT
 
-    def row_height(self, values: list[str], widths: Sequence[float]) -> float:
-        """Return the height of the content of a row, in mm, without the margins of the cells"""
-        lines = max(
-            wrapped_lines(value, width - 2 * CELL_MARGIN - GRID_STROKE, self.font)
+    def row_height(self, values: list[str], widths: Sequence[float], header: bool = False) -> float:
+        """Return the height of the content of a row: the height of its highest cell.
+
+        :param values: The texts of the cells.
+        :param widths: The total widths of the columns, in mm.
+        :param header: True for the header of a table, written in bold.
+        :return: The height, in mm, without the margins of the cells.
+        """
+        text_format = self.header_format if header else self.content_format
+        return max(
+            text_height(self.context, text_format, value, column_width(width))
             for value, width in zip(values, widths)
         )
-        return lines * self.line_height
 
     def add_rows(
         self, rows: list[list[str]], widths: Sequence[float], heights: list[float], header: bool = False
@@ -521,7 +552,7 @@ class PageWriter:
             contents.append(cells)
         table.setTableContents(contents)
         # QGIS adds the cell margins and the grid to the width of each column and to the height of each row
-        table.setColumnWidths([max(w - 2 * CELL_MARGIN - GRID_STROKE, 1) for w in widths])
+        table.setColumnWidths([column_width(w) for w in widths])
         table.setRowHeights(heights)
 
         frame = QgsLayoutFrame(self.layout, table)
@@ -540,7 +571,7 @@ class PageWriter:
         :param rows: The texts of the cells.
         :param widths: The total widths of the columns, in mm.
         """
-        header_height = self.row_height(header, widths) if header else 0.0
+        header_height = self.row_height(header, widths, header=True) if header else 0.0
         heights = [self.row_height(values, widths) for values in rows]
 
         def total(content_height: float) -> float:

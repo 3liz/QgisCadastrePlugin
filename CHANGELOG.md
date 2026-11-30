@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+* **Carte d'identité de la parcelle** : la hauteur des lignes s'adapte au texte, les cellules avec
+  beaucoup de propriétaires ne sont plus rognées
+
 ## 2.5.4 - 2026-11-13
 
 * **Carte d'identité de la parcelle** : export PDF beaucoup plus rapide pour une parcelle avec beaucoup
