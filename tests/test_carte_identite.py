@@ -78,7 +78,8 @@ def test_owners(parcelles: QgsVectorLayer):  # noqa: F811
     assert len(rows) == 1
     text = rows[0]["nom_adresse_invariant_cle"]
     assert "M CHABAUD/GILLES" in text
-    assert "MME CHABAUD/MONIQUE" in text
+    # Her usage name, then her birth name
+    assert "MME CHABAUD/MONIQUE, née ROUVIERE/MONIQUE" in text
     # The invariant and its key are on the last line
     assert text.splitlines()[-1] == f"{rows[0]['invariant']} {rows[0]['cle']}"
     # Démembrement, nature and occupation on 3 lines, each value written once

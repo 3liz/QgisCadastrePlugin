@@ -57,6 +57,8 @@ def test_lots(parcelles: QgsVectorLayer):  # noqa: F811
         assert f"<tr><td>{lot:07d}</td>" in text
     assert "<td>2400/10000</td>" in text
     assert "<td>400/10000</td>" in text
+    # The owner of the lot 1 with a usage name, then her birth name
+    assert "MME CHABAUD/MONIQUE, née ROUVIERE/MONIQUE" in text
 
 
 def test_no_lots(parcelles: QgsVectorLayer):  # noqa: F811

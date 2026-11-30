@@ -161,6 +161,13 @@ def test_import_and_load(connection_name: str, fixtures: Path, qgis_iface):
         assert [total[0][k] for k in ("revenucadastral", "co_vlbaia", "gp_vlbaia", "co_bipevla")] == [
             "3600", "3240", "1620", "3600"
         ]
+
+        # Owners of the relevé: the usage name, then the birth name
+        compte = database.fetch("SELECT comptecommunal FROM proprietaire WHERE trim(dnomus) != trim(dnomlp)")[0][0]
+        export = CadastreExport(project, parcelles, "proprietaire", compte, geo_parcelle)
+        export.set_composer_templates(compte)
+        owners = export.getDataForGivenItem("proprietaires_line", export.main_tables["proprietaires_line"])
+        assert any(row["mainprop"].endswith(" - MME CHABAUD/MONIQUE, née ROUVIERE/MONIQUE") for row in owners)
     finally:
         project.clear()
         database.close()

@@ -98,6 +98,9 @@ def ccovoi(ccoriv: str) -> str:
     return ccoriv.rjust(5, "0")
 
 
+# Birth name of the only person with a usage name
+BIRTH_NAME = "ROUVIERE"
+
 NOMS = [
     "ARNAUD", "BARRE", "BERNARD", "BLANC", "BONNET", "BOYER", "BRUN", "CARRE", "CHABAUD", "CLEMENT",
     "COSTE", "DAUMAS", "DURAND", "ESTIENNE", "FABRE", "FAURE", "FERAUD", "GARCIN", "GAUTIER", "GIRAUD",
@@ -160,8 +163,10 @@ class Personne:
     ccodro: str
     adresse: Adresse
     ccodem: str = ""
+    # Usage name: the birth name is nom_naissance when it is different
     nom: str = ""
     prenom: str = ""
+    nom_naissance: str = ""
     ccoqua: str = ""  # 1 M, 2 MME
     naissance: str = ""  # JJ/MM/AAAA
     lieu_naissance: str = ""
@@ -281,8 +286,9 @@ def prop_records(compte: Compte) -> list[str]:
         r.text(25, 1, p.ccodro).text(26, 1, p.ccodem).text(27, 1, "1" if p.destinataire else "")
         r.text(28, 1, p.gtoper).text(29, 1, p.ccoqua)
         r.text(35, 3, p.dnatpr).text(38, 2, p.ccogrm).text(50, 4, p.dforme)
+        # Denomination: birth name and first name of a physical person
         if p.gtoper == "1":
-            r.text(57, 60, f"{p.nom}/{p.prenom}")
+            r.text(57, 60, f"{p.nom_naissance or p.nom}/{p.prenom}")
         else:
             r.text(57, 60, p.denomination)
 
@@ -299,7 +305,8 @@ def prop_records(compte: Compte) -> list[str]:
 
         if p.gtoper == "1":
             r.text(287, 3, "M" if p.ccoqua == "1" else "MME")
-            r.text(290, 30, p.nom).text(320, 15, p.prenom)
+            # Birth name (dnomlp, dprnlp), then usage name (dnomus, dprnus)
+            r.text(290, 30, p.nom_naissance or p.nom).text(320, 15, p.prenom)
             r.text(335, 10, p.naissance).text(345, 58, p.lieu_naissance)
             r.text(538, 60, p.nom).text(598, 40, p.prenom)
         else:
@@ -672,6 +679,10 @@ def build():
             # Isolated dependance: remise
             surface = rng.randint(10, 40)
             locaux.append(Local(invariant(), p, p.compte, "DE", surface, dnubat="B", dependances=[("RS", surface)]))
+
+    # The wife of the owner of the 1st lot of the copropriété has a usage name, different from her birth name
+    lot_1 = next(local for local in locaux if local.lot == "0000001")
+    next(p for p in lot_1.compte.personnes if p.ccoqua == "2").nom_naissance = BIRTH_NAME
 
     # The first house has 2 PEV and 2 exonerations, for the fiche of the locaux
     next(local for local in sorted(locaux, key=lambda local: local.invar) if local.type == "MA").multiple_pev = True

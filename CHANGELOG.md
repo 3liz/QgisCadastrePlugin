@@ -4,6 +4,8 @@
 
 * **Carte d'identité de la parcelle** : la hauteur des lignes s'adapte au texte, les cellules avec
   beaucoup de propriétaires ne sont plus rognées
+* **Relevés de propriété et parcellaires** : le nom d'usage des propriétaires est affiché, et non plus
+  seulement le nom de naissance #605
 
 ## 2.5.4 - 2026-11-13
 

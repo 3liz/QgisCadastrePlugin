@@ -317,6 +317,27 @@ def test_releve_birth(parcelles: QgsVectorLayer):
     assert any(birth in value for value in nele)
 
 
+
+@pytest.mark.parametrize("etype", ["proprietaire", "parcelle"])
+def test_releve_usage_name(parcelles: QgsVectorLayer, tmp_path: Path, etype: str):
+    """ The owner with a usage name is written with it, then with the birth name, like the fiche parcellaire """
+    compte = fetch(
+        "SELECT comptecommunal FROM cadastre.proprietaire WHERE trim(dnomus) != trim(dnomlp)"
+    )[0][0]
+    export = CadastreExport(QgsProject.instance(), parcelles, etype, compte, COPROPRIETE, str(tmp_path))
+    export.set_composer_templates(compte)
+    rows = export.getDataForGivenItem("proprietaires_line", export.main_tables["proprietaires_line"])
+
+    names = [row["mainprop"] for row in rows]
+    assert any(name.endswith(" - MME CHABAUD/MONIQUE, née ROUVIERE/MONIQUE") for name in names), names
+    # Her husband has no usage name
+    assert any(name.endswith(" - M CHABAUD/GILLES") for name in names), names
+    assert not any(row["epousede"] for row in rows)
+
+    # The line of the owner, with her address, fits in the PDF
+    assert len(export.export_as_pdf()) == 1
+
+
 @pytest.mark.parametrize(
     "item, sensitive, masks",
     [

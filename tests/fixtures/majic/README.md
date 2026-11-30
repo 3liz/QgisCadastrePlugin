@@ -34,6 +34,8 @@ indivisions, usufruit et nue-propriété, commune, département, SCI, GFA, copro
 166 locaux (maisons, dépendances, appartements), les subdivisions fiscales, les exonérations et
 les montants. La première maison, par ordre d'invariant, a deux parties d'évaluation (l'habitation et
 un garage) et deux exonérations (commune et groupement de communes), pour tester la fiche des locaux.
+La propriétaire du lot 1 de la copropriété avec son époux a un nom d'usage différent de son nom de naissance,
+pour tester l'affichage des deux noms.
 
 ## Génération
 
