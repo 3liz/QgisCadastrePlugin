@@ -1,5 +1,5 @@
-date=2026-11-13 14:53:52+0000
-os=Linux 7.0.0-1019-azure
+date=2026-11-30 13:27:18+0000
+os=Linux 7.0.0-1020-azure
 schemaspy-version=7.0.2
 schemaspy-revision=v7.0.2
 renderer=Graphviz dot 2.43.0 
