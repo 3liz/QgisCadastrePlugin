@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 2.5.5 - 2026-11-30
+
 * **Carte d'identité de la parcelle** : la hauteur des lignes s'adapte au texte, les cellules avec
   beaucoup de propriétaires ne sont plus rognées
 * **Relevés de propriété et parcellaires** : le nom d'usage des propriétaires est affiché, et non plus
